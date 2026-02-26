@@ -1,0 +1,152 @@
+name: Terraform CI/CD
+
+on:
+  push:
+    branches: [ main, sprint11 ]
+    paths:
+      - 'Task2Advanced/**'
+  pull_request:
+    branches: [ main, sprint11 ]
+    paths:
+      - 'Task2Advanced/**'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to deploy'
+        required: true
+        default: 'dev'
+        type: choice
+        options:
+        - dev
+        - stage
+        - prod
+
+env:
+  TF_VERSION: '1.5.0'
+
+jobs:
+  terraform-plan:
+    name: 'Terraform Plan'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        environment: [dev, stage, prod]
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.environment == matrix.environment
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: ${{ env.TF_VERSION }}
+
+    - name: Configure AWS CLI for Yandex Object Storage
+      run: |
+        aws configure set aws_access_key_id ${{ secrets.YC_ACCESS_KEY }}
+        aws configure set aws_secret_access_key ${{ secrets.YC_SECRET_KEY }}
+        aws configure set region ru-central1
+        aws configure set endpoint_url https://storage.yandexcloud.net
+
+    - name: Terraform Init
+      run: terraform init
+      working-directory: Task2Advanced/envs/${{ matrix.environment }}
+      env:
+        AWS_ACCESS_KEY_ID: ${{ secrets.YC_ACCESS_KEY }}
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET_KEY }}
+
+    - name: Terraform Format
+      run: terraform fmt -check
+      working-directory: Task2Advanced/envs/${{ matrix.environment }}
+
+    - name: Terraform Validate
+      run: terraform validate
+      working-directory: Task2Advanced/envs/${{ matrix.environment }}
+
+    - name: Terraform Plan
+      id: plan
+      run: |
+        terraform plan -no-color -var-file=terraform.tfvars -out=tfplan
+      working-directory: Task2Advanced/envs/${{ matrix.environment }}
+      continue-on-error: true
+      env:
+        TF_VAR_yandex_token: ${{ secrets.YC_TOKEN }}
+        TF_VAR_cloud_id: ${{ secrets.YC_CLOUD_ID }}
+        TF_VAR_folder_id: ${{ secrets.YC_FOLDER_ID }}
+        TF_VAR_access_key: ${{ secrets.YC_ACCESS_KEY }}
+        TF_VAR_secret_key: ${{ secrets.YC_SECRET_KEY }}
+        TF_VAR_backend_bucket: ${{ secrets.YC_BACKEND_BUCKET }}
+
+    - name: Update Pull Request
+      uses: actions/github-script@v7
+      if: github.event_name == 'pull_request'
+      env:
+        PLAN: "terraform\n${{ steps.plan.outputs.stdout }}"
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: |
+          const output = `#### Terraform Format and Validate \`${{ steps.fmt.outcome }}\`
+          #### Terraform Plan \`${{ steps.plan.outcome }}\`
+
+          <details><summary>Show Plan</summary>
+
+          \`\`\`\n
+          ${process.env.PLAN}
+          \`\`\`
+
+          </details>
+
+          *Pushed by: @${{ github.actor }}, Action: \`${{ github.event_name }}\`*`;
+
+          github.rest.issues.createComment({
+            issue_number: context.issue.number,
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            body: output
+          })
+
+    - name: Terraform Plan Status
+      if: steps.plan.outcome == 'failure'
+      run: exit 1
+
+  terraform-apply:
+    name: 'Terraform Apply'
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'apply'
+    needs: terraform-plan
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: ${{ env.TF_VERSION }}
+
+    - name: Configure AWS CLI for Yandex Object Storage
+      run: |
+        aws configure set aws_access_key_id ${{ secrets.YC_ACCESS_KEY }}
+        aws configure set aws_secret_access_key ${{ secrets.YC_SECRET_KEY }}
+        aws configure set region ru-central1
+        aws configure set endpoint_url https://storage.yandexcloud.net
+
+    - name: Terraform Init
+      run: terraform init
+      working-directory: Task2Advanced/envs/${{ github.event.inputs.environment }}
+      env:
+        AWS_ACCESS_KEY_ID: ${{ secrets.YC_ACCESS_KEY }}
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET_KEY }}
+
+    - name: Terraform Apply
+      run: terraform apply -auto-approve tfplan
+      working-directory: Task2Advanced/envs/${{ github.event.inputs.environment }}
+      env:
+        TF_VAR_yandex_token: ${{ secrets.YC_TOKEN }}
+        TF_VAR_cloud_id: ${{ secrets.YC_CLOUD_ID }}
+        TF_VAR_folder_id: ${{ secrets.YC_FOLDER_ID }}
+        TF_VAR_access_key: ${{ secrets.YC_ACCESS_KEY }}
+        TF_VAR_secret_key: ${{ secrets.YC_SECRET_KEY }}
+        TF_VAR_backend_bucket: ${{ secrets.YC_BACKEND_BUCKET }}
