@@ -6,13 +6,10 @@ skinparam sequence {
     LifeLineBackgroundColor #FFFFFF
 }
 
-' ====== Участники (Stakeholders) ======
 actor "Пациент" as patient
 actor "Врач" as doctor
-actor "DevOps" as devops
 actor "Администратор" as admin
 
-' ====== Системы / Микросервисы ======
 rectangle "IoT Gateway" as iot
 rectangle "AI Service" as ai
 rectangle "Billing Service" as billing
@@ -21,7 +18,6 @@ rectangle "Terraform CI/CD" as iac
 rectangle "Patient Registry" as registry
 rectangle "Credit Service" as credit
 
-' ====== Доменные события (Domain Events) — Оранжевые ======
 [Зарегистрирован новый пациент] as patient_registered #orange
 [Данные МРТ получены] as mri_received #orange
 [Анализ МРТ запущен] as ai_started #orange

@@ -5,7 +5,6 @@ skinparam linetype ortho
 skinparam backgroundColor #F9F9F9
 skinparam shadowing false
 
-' ========= АКТОРЫ =========
 actor "Developer" as developer
 actor "Medical Staff" as doctor
 actor "Patient" as patient
@@ -13,7 +12,6 @@ actor "DevOps Engineer" as devops
 actor "External AI Service" as external_ai
 actor "Bank / Payment Provider" as bank
 
-' ========= СИСТЕМЫ =========
 rectangle "Web Portal" as portal {
   [Frontend UI]
   [Backend API]
